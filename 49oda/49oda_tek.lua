@@ -5,12 +5,17 @@
 -- NORMAL addon olarak ekle (Run Once 10 saniyede durur).
 --
 -- Komutlar (:addoncommands menusu veya /command <id>):
---   oda49kur  -> Odayi sil ve bastan kur
---   oda49sil  -> Odayi kaldir
+--   oda49burada -> Odayi TAM DURDUGUN YERE kurar (zemini ayaginin altinda,
+--                  sen odanin ortasinda kalirsin). Spawn'da dur, bunu calistir.
+--   oda49kur    -> Odayi sil ve son konumda bastan kur
+--   oda49sil    -> Odayi kaldir
+--
+-- KALICI YAPMAK: oda49burada'dan sonra konsolda
+--   "local KONUM = Vector3.new(...)" satiri yazar. O satiri asagidakiyle
+--   degistir; sunucu her acildiginda oda orada kurulur.
 -- ============================================================
 
--- Konum: nil = Studio'daki orijinal yer. Baska yere koymak icin:
--- local KONUM = Vector3.new(0, 10, 0)
+-- Odanin TABAN ORTASININ konumu. nil = Studio'daki orijinal yer.
 local KONUM = nil
 -- Odayi merkezin etrafinda dondur (derece). 0 = orijinal yon.
 local DONUS = 0
@@ -56,6 +61,7 @@ end
 local VERI = nil
 local model = nil
 local kuruluyor = false
+local sonKonum = KONUM
 
 local function parcaKur(D, KOK, v)
 	local p
@@ -134,8 +140,9 @@ local function sil()
 	model = nil
 end
 
-local function kur()
+local function kur(yeniKonum)
 	if kuruluyor then return end
+	if yeniKonum then sonKonum = yeniKonum end
 	kuruluyor = true
 	sil()
 
@@ -147,7 +154,7 @@ local function kur()
 		return
 	end
 
-	local merkez = KONUM or Vector3.new(D.K[1], D.K[2], D.K[3])
+	local merkez = sonKonum or Vector3.new(D.K[1], D.K[2], D.K[3])
 	local KOK = CFrame.new(merkez) * CFrame.Angles(0, math.rad(DONUS), 0)
 
 	-- Grup: once haritaya ekle, sonra parcalari icine koy
@@ -195,7 +202,8 @@ local function kur()
 		if (kurulan + hatali) % 25 == 0 then task.wait() end
 	end
 
-	log("Kuruldu: " .. kurulan .. "/" .. tostring(D.N) .. " parca, hatali: " .. hatali)
+	log("Kuruldu: " .. kurulan .. "/" .. tostring(D.N) .. " parca, hatali: " .. hatali
+		.. " | konum " .. math.floor(merkez.X + 0.5) .. ", " .. math.floor(merkez.Y + 0.5) .. ", " .. math.floor(merkez.Z + 0.5))
 	kuruluyor = false
 end
 
@@ -212,8 +220,33 @@ local function isimVer()
 end
 isimVer()
 
+-- Oyuncunun ayaginin altindaki nokta
+local function ayakKonumu(player)
+	local ok, cf = pcall(getPlayerPosition, player)
+	if not ok or cf == nil then return nil end
+	local poz = nil
+	pcall(function() poz = cf.Position end)
+	if poz == nil then pcall(function() if cf.X then poz = cf end end) end
+	if poz == nil then return nil end
+	return poz - Vector3.new(0, 3, 0) -- karakter merkezi yerden ~3 stud yukarida
+end
+
+local function yuvarla(x) return math.floor(x * 10 + 0.5) / 10 end
+
 local function komutKaydet()
 	return pcall(function()
+		registerAddonCommand("oda49burada", "049 Odasini Buraya Kur", function(player)
+			local ayak = ayakKonumu(player)
+			if not ayak then
+				log("HATA: Oyuncunun konumu alinamadi.")
+				return
+			end
+			kur(ayak)
+			isimVerildi = false
+			isimVer()
+			log("Kalici yapmak icin addon'daki satiri degistir: local KONUM = Vector3.new("
+				.. yuvarla(ayak.X) .. ", " .. yuvarla(ayak.Y) .. ", " .. yuvarla(ayak.Z) .. ")")
+		end)
 		registerAddonCommand("oda49kur", "049 Odasini Yeniden Kur", function(player)
 			kur()
 			isimVerildi = false
@@ -231,7 +264,7 @@ while true do
 	task.wait(15)
 	if not kayitli then
 		kayitli = komutKaydet()
-		if kayitli then log("Komutlar kaydedildi: oda49kur, oda49sil") end
+		if kayitli then log("Komutlar kaydedildi: oda49burada, oda49kur, oda49sil") end
 	end
 	isimVer()
 end

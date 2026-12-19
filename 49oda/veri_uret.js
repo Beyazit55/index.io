@@ -13,6 +13,34 @@ for (const y of jsonlar) {
 }
 if (kapsanan !== toplam) throw new Error(`eksik grup: ${kapsanan}/${toplam}`);
 
+// Odadan çok uzaktaki tek tük parçaları at (ör. Studio'nun spawn platformu)
+const medyan = (a) => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+const M = [0, 1, 2].map((k) => medyan(parts.map((p) => p.pos[k])));
+const uzak = (p) => Math.hypot(p.pos[0] - M[0], p.pos[1] - M[1], p.pos[2] - M[2]) > 200;
+const atilan = parts.filter(uzak);
+atilan.forEach((p) => console.log(`Atildi (odadan uzak): ${p.class} boyut ${p.size} konum ${p.pos}`));
+const oda = parts.filter((p) => !uzak(p));
+
+// Dönmüş parçanın dünya eksenlerindeki yarı uzunlukları (YXZ sırası)
+const yariKutu = (p) => {
+  const [rx, ry, rz] = p.rot.map((d) => (d * Math.PI) / 180);
+  const Ry = [[Math.cos(ry), 0, Math.sin(ry)], [0, 1, 0], [-Math.sin(ry), 0, Math.cos(ry)]];
+  const Rx = [[1, 0, 0], [0, Math.cos(rx), -Math.sin(rx)], [0, Math.sin(rx), Math.cos(rx)]];
+  const Rz = [[Math.cos(rz), -Math.sin(rz), 0], [Math.sin(rz), Math.cos(rz), 0], [0, 0, 1]];
+  const mul = (A, B) => A.map((r) => [0, 1, 2].map((j) => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
+  const R = mul(mul(Ry, Rx), Rz);
+  return [0, 1, 2].map((i) => [0, 1, 2].reduce((t, j) => t + Math.abs(R[i][j]) * p.size[j] / 2, 0));
+};
+const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+for (const p of oda) {
+  const h = yariKutu(p);
+  for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], p.pos[k] - h[k]); mx[k] = Math.max(mx[k], p.pos[k] + h[k]); }
+}
+// Yeni çapa: odanın tabanının ortası (oyuncunun ayağının basacağı nokta)
+const capa = [(mn[0] + mx[0]) / 2, mn[1], (mn[2] + mx[2]) / 2];
+for (const p of oda) p.pos = p.pos.map((x, k) => x - capa[k]);
+console.log(`Oda boyutu: ${(mx[0] - mn[0]).toFixed(1)} x ${(mx[1] - mn[1]).toFixed(1)} x ${(mx[2] - mn[2]).toFixed(1)}`);
+
 const yuvarla = (x, n = 3) => Number(Number(x || 0).toFixed(n));
 const asset = (s) => { const m = String(s || "").match(/(\d+)\s*$/); return m ? Number(m[1]) : 0; };
 const TIP = { Part: 1, WedgePart: 2, CornerWedgePart: 3, TrussPart: 4, Seat: 5 };
@@ -22,7 +50,7 @@ const ISIK_TIPI = { PointLight: 1, SpotLight: 2, SurfaceLight: 3 };
 const tablo = () => { const l = [], idx = new Map(); return { l, al(v) { const k = JSON.stringify(v); if (!idx.has(k)) { l.push(v); idx.set(k, l.length); } return idx.get(k); } }; };
 const MAT = tablo(), RENK = tablo(), MESH = tablo(), ISIK = tablo();
 const V = [];
-for (const p of parts) {
+for (const p of oda) {
   let b = 0; const ek = [];
   if (p.rot.some((x) => Math.abs(x) > 0.005)) { b |= 1; ek.push(...p.rot.map((x) => yuvarla(x, 2))); }
   if (p.transparency > 0) { b |= 2; ek.push(yuvarla(p.transparency, 2)); }
@@ -51,6 +79,7 @@ for (const p of parts) {
   V.push(b, TIP[p.class] || 1, ...p.size.map((x) => yuvarla(x)), ...p.pos.map((x) => yuvarla(x)),
     RENK.al(p.color), MAT.al(p.material), ...ek);
 }
-const veri = { S: 1, N: parts.length, K: pivot.map((x) => yuvarla(x)), MAT: MAT.l, RENK: RENK.l, MESH: MESH.l, ISIK: ISIK.l, V };
+const veri = { S: 2, N: oda.length, K: pivot.map((x, k) => yuvarla(x + capa[k])),
+  B: [0, 1, 2].map((k) => yuvarla(mx[k] - mn[k], 1)), MAT: MAT.l, RENK: RENK.l, MESH: MESH.l, ISIK: ISIK.l, V };
 fs.writeFileSync("veri.json", JSON.stringify(veri));
-console.log(`veri.json: ${parts.length} parca, ${fs.statSync("veri.json").size} bayt`);
+console.log(`veri.json: ${oda.length} parca, ${fs.statSync("veri.json").size} bayt`);
